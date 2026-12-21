@@ -57,7 +57,15 @@ dialog.wide{width:min(96vw,720px); max-height:90vh; overflow:auto; padding:18px}
 .schoolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:18px}
 .schoolbar label{min-width:180px;flex:1}
 .schoolbar select{width:100%}
+.school-chooser{padding:24px}
+.school-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin-top:20px}
+.school-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:230px;padding:18px;background:var(--card);color:var(--ink);border:1.5px solid var(--line);border-radius:8px;text-align:center;transition:border-color .15s,transform .15s}
+.school-card:hover{border-color:var(--ink);transform:translateY(-2px)}
+.school-card img{width:100%;height:112px;object-fit:contain;background:#fff;padding:7px;border-radius:5px}
+.school-card strong{font-size:1.02rem}
+.school-card span{font-size:.86rem;color:var(--muted);font-weight:400}
 .school-brand{display:flex;align-items:center;gap:12px;margin:8px 0 14px}
+
 .school-brand img{max-width:210px;max-height:76px;object-fit:contain;background:#fff;border-radius:4px;padding:5px}
 .profile-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
 #yearSelect{min-width:145px}
@@ -152,7 +160,24 @@ dialog img{max-width:100%; max-height:80vh; display:block; margin:0 auto 10px}
   </section>
 
   <div id="app" hidden>
-    <section class="panel" aria-labelledby="student-profile-h">
+    <section class="panel school-chooser" id="schoolChooser" hidden aria-labelledby="school-chooser-h">
+      <h2 id="school-chooser-h">Select your school</h2>
+      <p class="sub">Choose the school whose assessments you want to track.</p>
+      <div class="school-cards">
+        <button type="button" class="school-card" data-school="dps-hinjawadi">
+          <img id="dpsChoiceLogo" alt="Delhi Public School Hinjawadi logo">
+          <strong>Delhi Public School Hinjawadi</strong>
+          <span>View DPS Hinjawadi assessments</span>
+        </button>
+        <button type="button" class="school-card" data-school="crimson-anisha">
+          <img id="crimsonChoiceLogo" alt="Crimson Anisha School logo">
+          <strong>Crimson Anisha School</strong>
+          <span>Marunji · CBSE</span>
+        </button>
+      </div>
+      <p class="msg" id="chooserMsg">Your school selection is locked after saving. A change later requires approval.</p>
+    </section>
+    <section class="panel" id="profilePanel" aria-labelledby="student-profile-h">
       <h2 id="student-profile-h">Your school and class</h2>
       <div class="school-brand"><img id="schoolLogo" alt="Selected school logo" hidden><div><strong id="schoolName">Choose your school</strong><p class="msg" id="schoolLockNote">Your school can be selected once. A later change requires approval.</p></div></div>
       <div class="schoolbar">
@@ -294,7 +319,7 @@ let EXAMS = [...DPS_EXAMS];
 function academicYears(){
   const parts = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"numeric",day:"numeric"}).formatToParts(new Date());
   const y = Number(parts.find(p=>p.type==="year").value), m = Number(parts.find(p=>p.type==="month").value);
-  const start = m >= 4 ? y : y - 1;
+  const start = m >= 3 ? y : y - 1;
   return Array.from({length:8},(_,i)=>{const s=start+i;return `${s}-${String((s+1)%100).padStart(2,"0")}`;});
 }
 function setYearOptions(selected){
@@ -305,6 +330,12 @@ function schoolConfig(){return SCHOOL_CONFIG[currentProfile.school] || SCHOOL_CO
 function updateSchoolBrand(){
   const c=SCHOOL_CONFIG[$("schoolSelect").value]; const img=$("schoolLogo");
   if(c){img.src=c.logo;img.hidden=false;$("schoolName").textContent=c.name;}else{img.hidden=true;$("schoolName").textContent="Choose your school";}
+}
+function renderSchoolChooser(){
+  $("dpsChoiceLogo").src=SCHOOL_CONFIG["dps-hinjawadi"].logo;
+  $("crimsonChoiceLogo").src=SCHOOL_CONFIG["crimson-anisha"].logo;
+  $("schoolChooser").hidden=!!currentProfile.school;
+  $("profilePanel").hidden=!currentProfile.school;
 }
 
 if (!firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith("PASTE")) { $("setup").hidden=false; throw new Error("Firebase config missing"); }
@@ -327,7 +358,7 @@ function showProfileState(){
   $("yearSelect").disabled=!currentProfile.school;
   $("saveProfile").hidden=locked; $("requestSchoolChange").hidden=!locked;
   $("schoolLockNote").textContent=locked?"School selection is locked. To change schools, send a request for approval.":"Choose carefully. Your school selection becomes locked after you save it.";
-  updateSchoolBrand(); $("studentArea").hidden=!currentProfile.school;
+  updateSchoolBrand(); renderSchoolChooser(); $("studentArea").hidden=!currentProfile.school;
   $("profileMsg").textContent=currentProfile.school?"Your school is saved. You can change your grade and academic year; school changes need approval.":"Choose your school and grade, then save to continue.";
 }
 async function attachProfileData(){
@@ -392,6 +423,13 @@ async function saveProfile(){
   }
 }
 $("saveProfile").onclick=saveProfile;
+document.querySelectorAll("[data-school]").forEach(card=>card.addEventListener("click",()=>{
+  if(currentProfile.locked)return;
+  $("schoolSelect").value=card.dataset.school;updateSchoolBrand();
+  $("schoolChooser").hidden=true;$("profilePanel").hidden=false;
+  $("profileMsg").textContent="Selected "+SCHOOL_CONFIG[card.dataset.school].name+". Choose your grade and academic year, then save.";
+  $("profilePanel").scrollIntoView({behavior:"smooth",block:"start"});
+}));
 $("schoolSelect").onchange=updateSchoolBrand;
 $("gradeSelect").onchange=saveProfile;
 $("yearSelect").onchange=saveProfile;
@@ -456,7 +494,9 @@ $("requestTotalChange").onclick=async()=>{
 /* add marks: one exam, every subject */
 function renderEntry(){
   const ei = +$("exam").value, subs = effSubjects(), t = totals[ei];
-  $("examNote").textContent = `${EXAMS[ei]} is out of ${t} marks for every subject.`;
+  $("examNote").textContent = currentProfile.school==="crimson-anisha" && (ei===2 || ei===5)
+    ? `${EXAMS[ei]} is out of ${t} marks. For ICT, the 30-mark practical is included within the 80-mark total.`
+    : `${EXAMS[ei]} is out of ${t} marks for every subject.`;
   if (!subs.length){ $("entryRows").innerHTML = `<p class="empty">Tap "Subjects and exam totals" above to add your subjects first.</p>`; return; }
   const look = {}; marks.forEach(m => look[m.sid + "|" + m.examIndex] = m);
   $("entryRows").innerHTML = subs.map(s => {
