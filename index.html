@@ -54,6 +54,9 @@ dialog.wide{width:min(96vw,720px); max-height:90vh; overflow:auto; padding:18px}
 .coach li{margin:4px 0}
 .user{display:flex; align-items:center; gap:10px}
 .user img{width:34px; height:34px; border-radius:50%; border:1.5px solid var(--ink)}
+.schoolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:18px}
+.schoolbar label{min-width:180px;flex:1}
+.schoolbar select{width:100%}
 .panel{background:var(--card); border:1.5px solid var(--ink); border-radius:6px; padding:18px; margin-bottom:20px}
 .panel h2{font-size:1.1rem; margin:0 0 12px; font-weight:600}
 .verdict{display:flex; flex-wrap:wrap; gap:6px 20px; align-items:baseline; margin-bottom:14px}
@@ -145,6 +148,29 @@ dialog img{max-width:100%; max-height:80vh; display:block; margin:0 auto 10px}
   </section>
 
   <div id="app" hidden>
+    <section class="panel" aria-labelledby="student-profile-h">
+      <h2 id="student-profile-h">Your school and class</h2>
+      <div class="schoolbar">
+        <label>School
+          <select id="schoolSelect">
+            <option value="dps-hinjawadi">Delhi Public School Hinjawadi</option>
+            <option value="crimson-anisha">Crimson Anisha School, Marunji</option>
+          </select>
+        </label>
+        <label>Class / Grade
+          <select id="gradeSelect">
+            <option value="6">Grade 6</option>
+            <option value="7">Grade 7</option>
+            <option value="8" selected>Grade 8</option>
+            <option value="9">Grade 9</option>
+            <option value="10">Grade 10</option>
+            <option value="11">Grade 11</option>
+            <option value="12">Grade 12</option>
+          </select>
+        </label>
+      </div>
+      <p class="msg" id="profileMsg" role="status">Select your school and grade. Your selection is saved to your account; existing marks are not moved or deleted.</p>
+    </section>
     <section class="panel" aria-labelledby="progress-h">
       <div class="bar">
         <h2 id="progress-h" style="margin:0">Your progress</h2>
@@ -264,6 +290,7 @@ const db = getFirestore(app);
 let uid = null, marks = [], cards = {}, chart, unsubs = [];
 let totals = EXAMS.map(() => 100);
 let setupSubjects = null, entryDirty = false;
+let currentProfile = { school: "dps-hinjawadi", grade: "8" };
 
 $("signin").onclick = async () => {
   $("gatemsg").textContent = "";
@@ -287,11 +314,36 @@ onAuthStateChanged(auth, user => {
     totals = EXAMS.map((_, i) => (d.totals && d.totals[i] > 0) ? d.totals[i] : 100);
     renderTotalInputs(); renderChips(); if (!entryDirty) renderEntry();
   }, onErr));
+  unsubs.push(onSnapshot(doc(db, "users", uid, "settings", "profile"), snap => {
+    const d = snap.exists() ? snap.data() : {};
+    currentProfile = {
+      school: d.school === "crimson-anisha" ? "crimson-anisha" : "dps-hinjawadi",
+      grade: String(Number(d.grade) >= 6 && Number(d.grade) <= 12 ? Number(d.grade) : 8)
+    };
+    $("schoolSelect").value = currentProfile.school;
+    $("gradeSelect").value = currentProfile.grade;
+  }, onErr));
 });
 
 $("filter").onchange = render;
 
 const setupRef = () => doc(db, "users", uid, "settings", "setup");
+const profileRef = () => doc(db, "users", uid, "settings", "profile");
+async function saveProfile(){
+  if (!uid) return;
+  const school = $("schoolSelect").value;
+  const grade = $("gradeSelect").value;
+  $("profileMsg").textContent = "Saving your selection…";
+  try {
+    await setDoc(profileRef(), { school, grade, updatedAt: serverTimestamp() }, { merge: true });
+    currentProfile = { school, grade };
+    $("profileMsg").textContent = "Your school and grade have been saved.";
+  } catch (e) {
+    $("profileMsg").textContent = "Could not save your selection: " + (e.code || e.message);
+  }
+}
+$("schoolSelect").addEventListener("change", saveProfile);
+$("gradeSelect").addEventListener("change", saveProfile);
 function effSubjects(){
   if (setupSubjects) return setupSubjects.map(n => ({id: slug(n), name: n}));
   return subjects();
